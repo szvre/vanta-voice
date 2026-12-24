@@ -1,0 +1,32 @@
+[package]
+name = "vanta-voice"
+version.workspace = true
+edition.workspace = true
+description = "Vanta Voice"
+
+[features]
+# Opens a debugging port for automated interface tests. Never in a release.
+uitest = ["vv-engine/testmic"]
+
+[dependencies]
+vv-dsp = { path = "../crates/dsp" }
+vv-engine = { path = "../crates/engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+tray-icon = { version = "0.29", default-features = false }
+rfd = { version = "0.15", default-features = false }
+sha2 = "0.10"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_System_Com",
+  "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input", "Win32_UI_HiDpi", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Com_Urlmon",
+  "Win32_System_SystemInformation", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip",
+]
+
+[build-dependencies]
+winresource = "0.1"

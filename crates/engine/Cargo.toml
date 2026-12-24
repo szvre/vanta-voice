@@ -1,0 +1,32 @@
+[package]
+name = "vv-engine"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# Replaces the microphone with a recording for automated tests. Never in a release.
+testmic = ["dep:hound"]
+
+[dependencies]
+hound = { version = "3.5", optional = true }
+vv-dsp = { path = "../dsp" }
+serde = { version = "1", features = ["derive"] }
+rtrb = "0.4"
+symphonia = { version = "0.6", default-features = false, features = ["opt-simd", "all-meta", "mp3", "aac", "alac", "isomp4", "ogg", "vorbis", "flac", "wav", "pcm", "adpcm", "aiff", "mkv"] }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming",
+  "Win32_Media_Multimedia", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+  "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_Devices_FunctionDiscovery",
+  "Win32_System_Diagnostics_ToolHelp",
+]
+
+[dependencies.windows-core]
+version = "0.62"
+
+[dev-dependencies]
+hound = "3.5"
+serde_json = "1"
+
