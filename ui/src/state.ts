@@ -14,6 +14,8 @@ export const audio = signal<T.Audio>(null as any);
 export const saved = signal<T.Saved[]>([]);
 /** The natural voice: every setting at its start */
 export const PLAIN: T.Params = {
+  feminine: 0, feminineHz: 205, feminineSize: 0.5, feminineMelody: 0.5, feminineSoft: 0.5, feminineChest: 0.5,
+  whisper: 0, tremorHz: 5.2, nasal: 0, crush: 0, crushRate: 0, wobble: 0, wobbleHz: 5, wah: 0, wahHz: 1.5, flanger: 0, underwater: 0, dropout: 0, stutter: 0, stutterMs: 110, echoRepeats: 0.5,
   pitch: 0, formant: 0, targetHz: 0, intonation: 1, pitchSnap: 0, breath: 0, roughness: 0, tremor: 0, layer1: 0, layer1Pitch: -12, layer1Formant: -3, layer2: 0, layer2Pitch: -5, layer2Formant: -2,
   robot: 0, robotHz: 0, ring: 0, ringHz: 60, bass: 0, warmth: 0, tone: 0, brightness: 0, treble: 0, resonance: 0, resonanceHz: 900, eq: [0, 0, 0, 0, 0, 0, 0, 0],
   compression: 0, deEss: 0, distortion: 0, radio: 0, radioNoise: 0, squelch: false, chorus: 0, echo: 0, echoMs: 180, reverb: 0, reverbSize: 0.5, intensity: 1, output: 0,

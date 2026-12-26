@@ -101,6 +101,27 @@ impl Vocoder {
         2.0 * t - 1.0 - blep
     }
 
+    /// The same words with only air: every band gets noise, the lowest ones little.
+    #[inline]
+    pub fn whisper(&mut self, x: f32) -> f32 {
+        let n = self.noise.tick();
+        let mut a = [x; LANES];
+        self.an[0].tick(&mut a);
+        self.an[1].tick(&mut a);
+        let mut s = [0.0; LANES];
+        for i in 0..LANES {
+            let v = a[i].abs();
+            // Slow enough not to follow single vibrations, which would bring the pitch back.
+            let k = if v > self.env[i] { self.att * 0.4 } else { self.rel * 0.5 };
+            self.env[i] += (v - self.env[i]) * k;
+            // Less tilt than the buzz gets, or the top would only hiss.
+            s[i] = n * self.tilt[i].min(1.9) * self.env[i];
+        }
+        self.sy[0].tick(&mut s);
+        self.sy[1].tick(&mut s);
+        s.iter().sum::<f32>() * 9.0
+    }
+
     #[inline]
     pub fn tick(&mut self, x: f32, hz: f32, voiced: bool) -> f32 {
         self.voiced += (if voiced { 1.0 } else { 0.0 } - self.voiced) * 0.002;

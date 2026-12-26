@@ -44,6 +44,12 @@ fn no_setting_stalls_or_breaks() {
     all.push(("radio".into(), VoiceParams { radio: 1.0, radio_noise: 1.0, squelch: true, compression: 1.0, de_ess: 1.0, ..d }));
     all.push(("space".into(), VoiceParams { echo: 1.0, reverb: 1.0, reverb_size: 1.0, chorus: 1.0, echo_ms: 20.0, ..d }));
     all.push(("throat".into(), VoiceParams { breath: 1.0, roughness: 1.0, tremor: 1.0, layer1: 1.0, layer2: 1.0, ..d }));
+    all.push(("moving".into(), VoiceParams { wobble: 1.0, wobble_hz: 20.0, wah: 1.0, wah_hz: 8.0, flanger: 1.0, tremor: 1.0, tremor_hz: 14.0, ..d }));
+    all.push(("broken".into(), VoiceParams { crush: 1.0, crush_rate: 1.0, dropout: 1.0, stutter: 1.0, stutter_ms: 220.0, ..d }));
+    all.push(("wet".into(), VoiceParams { whisper: 1.0, nasal: 1.0, underwater: 1.0, echo: 1.0, echo_repeats: 1.0, echo_ms: 20.0, ..d }));
+    for v in [0.01, 1.0] {
+        all.push((format!("feminine {v}"), VoiceParams { feminine: v, feminine_hz: 280.0, feminine_size: 1.0, feminine_melody: 1.0, feminine_soft: 1.0, feminine_chest: 1.0, ..d }));
+    }
     for db in [-15.0, 15.0] {
         all.push((format!("tone {db}"), VoiceParams { bass: db, warmth: db, tone: db, brightness: db, treble: db, resonance: db, eq: [db; 8], output: -12.0, ..d }));
     }
@@ -105,6 +111,22 @@ fn pitch_moves_by_the_chosen_steps() {
 }
 
 #[test]
+fn feminine_goes_part_or_all_of_the_way() {
+    let to = |from: f32, f: f32| {
+        let mut c = VoiceChain::new(78.0);
+        c.set(&VoiceParams { feminine: f, ..Default::default() });
+        // The average pitch of the speaker is learned first.
+        let mut y = buzz(from, 288_000);
+        c.process(&mut y);
+        pitch_of(&y[192_000..])
+    };
+    let (half, all, woman) = (to(110.0, 0.5), to(110.0, 1.0), to(200.0, 1.0));
+    assert!((140.0..165.0).contains(&half), "half {half}");
+    assert!((195.0..215.0).contains(&all), "all {all}");
+    assert!((195.0..215.0).contains(&woman), "woman {woman}");
+}
+
+#[test]
 fn without_a_change_the_voice_is_untouched() {
     let mut c = VoiceChain::new(78.0);
     let x = buzz(140.0, 48_000);
@@ -121,6 +143,42 @@ fn without_a_change_the_voice_is_untouched() {
     let mut y = x.clone();
     c.process(&mut y);
     assert!(off(&y) < 0.02, "{}", off(&y));
+}
+
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+}
+
+/// Every added effect is clearly heard, keeps the loudness, and leaves
+/// nothing behind when it is switched off again.
+#[test]
+fn added_effects_work_and_switch_off() {
+    let d = VoiceParams::default();
+    let x = buzz(140.0, 144_000);
+    for (name, p) in [
+        ("whisper", VoiceParams { whisper: 1.0, ..d }), ("nasal", VoiceParams { nasal: 1.0, ..d }), ("crush", VoiceParams { crush: 1.0, ..d }),
+        ("crush rate", VoiceParams { crush_rate: 1.0, ..d }), ("wobble", VoiceParams { wobble: 1.0, ..d }), ("wah", VoiceParams { wah: 1.0, ..d }),
+        ("flanger", VoiceParams { flanger: 1.0, ..d }), ("underwater", VoiceParams { underwater: 1.0, ..d }), ("dropout", VoiceParams { dropout: 1.0, ..d }),
+        ("stutter", VoiceParams { stutter: 1.0, ..d }),
+    ] {
+        let mut c = VoiceChain::new(78.0);
+        c.set(&p);
+        let mut y = x.clone();
+        c.process(&mut y);
+        let (a, b) = (rms(&x[48_000..]), rms(&y[48_000..]));
+        let diff: Vec<f32> = x.iter().zip(&y).map(|(p, q)| p - q).collect();
+        println!("{name}: level {:+.1} dB, difference {:+.1} dB", 20.0 * (b / a).log10(), 20.0 * (rms(&diff[48_000..]) / a).log10());
+        assert!(b / a > 0.3 && b / a < 1.8, "{name}: level {}", b / a);
+        assert!(rms(&diff[48_000..]) > a * 0.1, "{name} does nothing");
+        c.set(&d);
+        let mut y = x.clone();
+        c.process(&mut y);
+        c.process(&mut y.clone());
+        let mut y = x.clone();
+        c.process(&mut y);
+        let off = x.iter().zip(&y).fold(0f32, |a, (p, q)| a.max((p - q).abs()));
+        assert!(off < 0.02, "{name} leaves {off}");
+    }
 }
 
 #[test]

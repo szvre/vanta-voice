@@ -9,6 +9,7 @@ pub mod dynamics;
 pub mod filter;
 pub mod fx;
 pub mod history;
+pub mod motion;
 pub mod params;
 pub mod pitch;
 pub mod psola;

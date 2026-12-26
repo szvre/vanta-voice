@@ -56,6 +56,32 @@ pub struct VoiceParams {
     pub echo_ms: f32,
     pub reverb: f32,
     pub reverb_size: f32,
+    /// 0..1 towards a woman's voice, and what kind: average pitch, then
+    /// 0..1 for smaller throat, melody, air and less chest (0.5 is typical)
+    pub feminine: f32,
+    pub feminine_hz: f32,
+    pub feminine_size: f32,
+    pub feminine_melody: f32,
+    pub feminine_soft: f32,
+    pub feminine_chest: f32,
+    /// 0..1 speaking without the vocal cords
+    pub whisper: f32,
+    /// Speed of the tremor
+    pub tremor_hz: f32,
+    pub nasal: f32,
+    /// 0..1 coarser steps and a lower sample rate
+    pub crush: f32,
+    pub crush_rate: f32,
+    pub wobble: f32,
+    pub wobble_hz: f32,
+    pub wah: f32,
+    pub wah_hz: f32,
+    pub flanger: f32,
+    pub underwater: f32,
+    pub dropout: f32,
+    pub stutter: f32,
+    pub stutter_ms: f32,
+    pub echo_repeats: f32,
     /// 0..1 how far from the natural voice
     pub intensity: f32,
     /// dB
@@ -102,6 +128,27 @@ impl Default for VoiceParams {
             echo_ms: 180.0,
             reverb: 0.0,
             reverb_size: 0.5,
+            feminine: 0.0,
+            feminine_hz: 205.0,
+            feminine_size: 0.5,
+            feminine_melody: 0.5,
+            feminine_soft: 0.5,
+            feminine_chest: 0.5,
+            whisper: 0.0,
+            tremor_hz: 5.2,
+            nasal: 0.0,
+            crush: 0.0,
+            crush_rate: 0.0,
+            wobble: 0.0,
+            wobble_hz: 5.0,
+            wah: 0.0,
+            wah_hz: 1.5,
+            flanger: 0.0,
+            underwater: 0.0,
+            dropout: 0.0,
+            stutter: 0.0,
+            stutter_ms: 110.0,
+            echo_repeats: 0.5,
             intensity: 1.0,
             output: 0.0,
         }
@@ -125,7 +172,10 @@ impl VoiceParams {
         c(&mut self.intonation, 0.0, 2.0, 1.0);
         for v in [&mut self.pitch_snap, &mut self.breath, &mut self.roughness, &mut self.tremor, &mut self.layer1, &mut self.layer2,
             &mut self.robot, &mut self.ring, &mut self.compression, &mut self.de_ess, &mut self.distortion, &mut self.radio,
-            &mut self.radio_noise, &mut self.chorus, &mut self.echo, &mut self.reverb, &mut self.reverb_size] {
+            &mut self.radio_noise, &mut self.chorus, &mut self.echo, &mut self.reverb, &mut self.reverb_size,
+            &mut self.feminine, &mut self.feminine_size, &mut self.feminine_melody, &mut self.feminine_soft, &mut self.feminine_chest,
+            &mut self.whisper, &mut self.nasal, &mut self.crush, &mut self.crush_rate, &mut self.wobble, &mut self.wah, &mut self.flanger,
+            &mut self.underwater, &mut self.dropout, &mut self.stutter, &mut self.echo_repeats] {
             c(v, 0.0, 1.0, 0.0);
         }
         c(&mut self.intensity, 0.0, 1.0, 1.0);
@@ -144,8 +194,31 @@ impl VoiceParams {
         for v in self.eq.iter_mut() {
             c(v, -15.0, 15.0, 0.0);
         }
+        c(&mut self.feminine_hz, 160.0, 280.0, d.feminine_hz);
+        c(&mut self.tremor_hz, 1.0, 14.0, d.tremor_hz);
+        c(&mut self.wobble_hz, 0.3, 20.0, d.wobble_hz);
+        c(&mut self.wah_hz, 0.1, 8.0, d.wah_hz);
+        c(&mut self.stutter_ms, 30.0, 220.0, d.stutter_ms);
         c(&mut self.echo_ms, 20.0, 600.0, 180.0);
         c(&mut self.output, -24.0, 12.0, 0.0);
+        self
+    }
+
+    /// Work the feminine settings into the others. Pitch alone sounds like a
+    /// man talking high; the throat, the melody and the chest matter as much.
+    pub fn feminised(mut self) -> Self {
+        let f = self.feminine;
+        if f > 0.0 {
+            self.target_hz = self.feminine_hz;
+            self.formant = (self.formant + f * (1.6 + 4.2 * self.feminine_size)).min(12.0);
+            self.intonation = (self.intonation * (1.0 + f * 0.4 * self.feminine_melody)).min(2.0);
+            self.breath = (self.breath + f * 0.36 * self.feminine_soft).min(1.0);
+            self.bass -= f * 6.0 * self.feminine_chest;
+            self.warmth += f * 0.5;
+            self.treble += f;
+            self.compression = (self.compression + f * 0.3).min(1.0);
+            self.de_ess = (self.de_ess + f * 0.45).min(1.0);
+        }
         self
     }
 
@@ -160,7 +233,8 @@ impl VoiceParams {
         for v in [&mut p.pitch, &mut p.formant, &mut p.pitch_snap, &mut p.breath, &mut p.roughness, &mut p.tremor, &mut p.layer1,
             &mut p.layer2, &mut p.robot, &mut p.ring, &mut p.bass, &mut p.warmth, &mut p.tone, &mut p.brightness, &mut p.treble,
             &mut p.resonance, &mut p.compression, &mut p.de_ess, &mut p.distortion, &mut p.radio, &mut p.radio_noise,
-            &mut p.chorus, &mut p.echo, &mut p.reverb] {
+            &mut p.chorus, &mut p.echo, &mut p.reverb, &mut p.whisper, &mut p.nasal, &mut p.crush, &mut p.crush_rate, &mut p.wobble,
+            &mut p.wah, &mut p.flanger, &mut p.underwater, &mut p.dropout, &mut p.stutter] {
             *v *= k;
         }
         p.eq.iter_mut().for_each(|v| *v *= k);
@@ -203,11 +277,13 @@ impl VoiceParams {
         let mut m = glide!(s, t, k, pitch, formant, intonation, pitch_snap, breath, roughness, tremor, layer1, layer1_pitch,
             layer1_formant, layer2, layer2_pitch, layer2_formant, robot, ring, ring_hz, bass, warmth, tone, brightness,
             treble, resonance, resonance_hz, compression, de_ess, distortion, radio, radio_noise, chorus, echo, reverb,
-            reverb_size, output);
+            reverb_size, output, whisper, tremor_hz, nasal, crush, crush_rate, wobble, wobble_hz, wah, wah_hz, flanger, underwater,
+            dropout, stutter, echo_repeats);
         // Values that would whoop or click when glided change at once.
         s.target_hz = t.target_hz;
         s.robot_hz = t.robot_hz;
         s.echo_ms = t.echo_ms;
+        s.stutter_ms = t.stutter_ms;
         for (a, b) in s.eq.iter_mut().zip(&t.eq) {
             if *a != *b {
                 m = true;

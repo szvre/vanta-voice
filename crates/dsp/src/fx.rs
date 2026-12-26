@@ -91,10 +91,10 @@ impl Default for Echo {
 }
 impl Echo {
     #[inline]
-    pub fn tick(&mut self, x: f32, amount: f32, ms: f32) -> f32 {
+    pub fn tick(&mut self, x: f32, amount: f32, ms: f32, repeats: f32) -> f32 {
         let r = self.d.read((ms * 48.0) as usize);
         self.lp += (r - self.lp) * 0.35;
-        self.d.write(x + self.lp * 0.55 * amount);
+        self.d.write(x + self.lp * (repeats * 1.1).min(0.94) * amount);
         x + self.lp * amount * 0.7
     }
     pub fn clear(&mut self) {

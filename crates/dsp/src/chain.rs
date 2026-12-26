@@ -1,13 +1,14 @@
 use crate::dynamics::{Compressor, LoudnessMatch};
 use crate::filter::Biquad;
 use crate::fx::{Breath, Chorus, Drive, Echo, Radio, Reverb};
+use crate::motion::{Crush, Dropout, Flanger, Stutter, Wah, Water, Wobble};
 use crate::params::{VoiceParams, EQ_FREQS};
 use crate::psola::{Analyzer, Shape, Synth};
 use crate::vocoder::Vocoder;
 use crate::{db, semis, tc, SR};
 
 const STEP: usize = 48;
-const N_EQ: usize = 15;
+const N_EQ: usize = 17;
 
 /// One complete voice: pitch and formants, character, tone, dynamics, space.
 pub struct VoiceChain {
@@ -18,12 +19,22 @@ pub struct VoiceChain {
     l1_on: bool,
     l2_on: bool,
     target: VoiceParams,
+    /// 0..1 how far to go to the target pitch
+    aim: f32,
     cur: VoiceParams,
     fresh: bool,
     fade: f32,
     shifting: bool,
     ring_ph: f32,
     voc: Vocoder,
+    air: Vocoder,
+    crush: Crush,
+    water: Water,
+    wobble: Wobble,
+    wah: Wah,
+    flanger: Flanger,
+    dropout: Dropout,
+    stutter: Stutter,
     eq: [Biquad; N_EQ],
     eq_on: [bool; N_EQ],
     /// Removes what is left of a low speaker under a high voice
@@ -62,12 +73,21 @@ impl VoiceChain {
             l1_on: false,
             l2_on: false,
             target: VoiceParams::default(),
+            aim: 1.0,
             cur: VoiceParams::default(),
             fresh: true,
             fade: 0.0,
             shifting: false,
             ring_ph: 0.0,
             voc: Vocoder::new(),
+            air: Vocoder::new(),
+            crush: Crush::default(),
+            water: Water::default(),
+            wobble: Wobble::default(),
+            wah: Wah::default(),
+            flanger: Flanger::default(),
+            dropout: Dropout::default(),
+            stutter: Stutter::default(),
             eq: [Biquad::identity(); N_EQ],
             eq_on: [false; N_EQ],
             low: [Biquad::identity(); 2],
@@ -92,7 +112,9 @@ impl VoiceChain {
     }
 
     pub fn set(&mut self, p: &VoiceParams) {
-        self.target = p.sanitized().scaled();
+        let p = p.sanitized().feminised();
+        self.aim = if p.feminine > 0.0 { p.feminine } else { 1.0 };
+        self.target = p.scaled();
         if self.fresh {
             self.cur = self.target;
             self.fresh = false;
@@ -122,9 +144,12 @@ impl VoiceChain {
         for i in 0..8 {
             q[7 + i].peak(EQ_FREQS[i], 1.1, p.eq[i]);
         }
+        // A blocked nose: a honk at 1 kHz and a hole above it
+        q[15].peak(1000.0, 1.4, p.nasal * 13.0);
+        q[16].peak(2600.0, 0.9, -p.nasal * 12.0);
         let on = [p.bass, p.warmth, p.tone, p.tone, p.brightness, p.treble, p.resonance];
         for i in 0..N_EQ {
-            let g = if i < 7 { on[i] } else { p.eq[i - 7] };
+            let g = if i < 7 { on[i] } else if i < 15 { p.eq[i - 7] } else { p.nasal * 12.0 };
             let now = g.abs() > 0.05;
             if now && !self.eq_on[i] {
                 q[i].reset();
@@ -132,7 +157,7 @@ impl VoiceChain {
             self.eq_on[i] = now;
         }
         self.radio.update(p.radio);
-        let edge = if p.target_hz > 150.0 { p.target_hz * 0.66 * p.intensity.max(0.3) } else { 0.0 };
+        let edge = if p.target_hz > 150.0 { p.target_hz * 0.66 * (p.intensity * self.aim).max(0.3) } else { 0.0 };
         self.low_on = edge > 60.0;
         if self.low_on {
             self.low[0].highpass(edge, 0.541);
@@ -150,7 +175,7 @@ impl VoiceChain {
             } else {
                 125.0
             };
-            let k = self.target.intensity;
+            let k = self.target.intensity * self.aim;
             let want = 12.0 * (p.target_hz / base).log2() * k;
             // Presets are designed for a 120 Hz speaker.
             let nominal = 12.0 * (p.target_hz / 120.0).log2() * k;
@@ -169,13 +194,13 @@ impl VoiceChain {
             ratio: semis(st),
             intonation: p.intonation,
             // Women and children rarely drop into the range where men talk.
-            floor: if p.target_hz > 150.0 { 0.30 } else { 0.0 },
+            floor: if p.target_hz > 150.0 { 0.30 / self.aim.max(0.01) } else { 0.0 },
             fixed_hz: if p.robot > 0.02 { p.robot_hz } else { 0.0 },
             quantise: p.pitch_snap,
             formant: semis(fm),
             jitter: p.roughness,
             tremor: p.tremor,
-            tremor_hz: 5.2,
+            tremor_hz: p.tremor_hz,
         };
         let layer = |dp: f32, df: f32| Shape {
             ratio: semis(st + dp),
@@ -254,6 +279,11 @@ impl VoiceChain {
         if p.breath > 0.001 {
             w.iter_mut().for_each(|s| *s = self.breath.tick(*s, p.breath));
         }
+        if p.whisper > 0.001 {
+            for s in w.iter_mut() {
+                *s = *s * (1.0 - p.whisper) + self.air.whisper(*s) * p.whisper;
+            }
+        }
         if p.robot > 0.001 {
             let hz = if p.robot_hz > 0.0 { p.robot_hz } else if self.main.out_f0 > 0.0 { self.main.out_f0 } else { 110.0 };
             let v = self.an.is_voiced();
@@ -296,10 +326,34 @@ impl VoiceChain {
                 *s = self.dc.tick(y);
             }
         }
+        if p.crush > 0.001 || p.crush_rate > 0.001 {
+            w.iter_mut().for_each(|s| *s = self.crush.tick(*s, p.crush, p.crush_rate));
+        }
+        if p.underwater > 0.001 {
+            self.water.process(w, p.underwater);
+        }
         if p.radio > 0.001 || p.radio_noise > 0.001 {
             w.iter_mut().for_each(|s| *s = self.radio.tick(*s, p.radio_noise, p.squelch));
         }
         self.loud.process(dry, w);
+        // After the loudness match, which would even these out again.
+        if p.wah > 0.001 {
+            self.wah.process(w, p.wah, p.wah_hz);
+        }
+        if p.flanger > 0.001 {
+            w.iter_mut().for_each(|s| *s = self.flanger.tick(*s, p.flanger));
+        }
+        if p.wobble > 0.001 {
+            w.iter_mut().for_each(|s| *s = self.wobble.tick(*s, p.wobble, p.wobble_hz));
+        }
+        if p.stutter > 0.001 || self.stutter.busy() {
+            w.iter_mut().for_each(|s| *s = self.stutter.tick(*s, p.stutter, p.stutter_ms));
+        } else {
+            self.stutter.rest();
+        }
+        if p.dropout > 0.001 {
+            w.iter_mut().for_each(|s| *s = self.dropout.tick(*s, p.dropout));
+        }
         if p.chorus > 0.001 {
             w.iter_mut().for_each(|s| *s = self.chorus.tick(*s, p.chorus));
         }
@@ -308,7 +362,7 @@ impl VoiceChain {
             self.tail = 1;
             for s in w.iter_mut() {
                 if p.echo > 0.001 {
-                    *s = self.echo.tick(*s, p.echo, p.echo_ms);
+                    *s = self.echo.tick(*s, p.echo, p.echo_ms, p.echo_repeats);
                 }
                 if p.reverb > 0.001 {
                     *s = self.reverb.tick(*s, p.reverb, p.reverb_size);
@@ -343,6 +397,11 @@ impl VoiceChain {
         self.loud = LoudnessMatch::default();
         self.drive = Drive::default();
         self.voc = Vocoder::new();
+        self.air = Vocoder::new();
+        self.water = Water::default();
+        self.wah = Wah::default();
+        self.flanger = Flanger::default();
+        self.stutter = Stutter::default();
         self.echo.clear();
         self.reverb.clear();
         self.fresh = true;
