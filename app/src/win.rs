@@ -226,3 +226,17 @@ pub fn in_front(hwnd: isize) -> bool {
 pub fn minimised(hwnd: isize) -> bool {
     unsafe { windows::Win32::UI::WindowsAndMessaging::IsIconic(HWND(hwnd as _)).as_bool() }
 }
+
+/// Windows saves power on programs without a visible window by slowing them
+/// down, which is exactly when a game is in front and the sound must not stop.
+pub fn full_speed() {
+    use windows::Win32::System::Threading::*;
+    let s = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        StateMask: 0,
+    };
+    unsafe {
+        let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &s as *const _ as _, std::mem::size_of_val(&s) as u32);
+    }
+}

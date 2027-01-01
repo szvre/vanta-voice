@@ -3,7 +3,7 @@
 //! Every glottal cycle is cut out as one grain. Re-spacing the grains changes
 //! the pitch and leaves the vocal tract alone; resampling inside a grain moves
 //! the formants and leaves the pitch alone.
-use crate::filter::Noise;
+use crate::filter::{Biquad, Noise};
 use crate::history::History;
 use crate::pitch::{PitchTracker, DEC};
 use crate::SR;
@@ -25,6 +25,9 @@ struct Mark {
 /// Shared analysis: one per microphone, however many voices are layered on top.
 pub struct Analyzer {
     pub hist: History,
+    /// Only the part above 3 kHz, where a voice is mostly air
+    air: History,
+    edge: [Biquad; 2],
     pub tracker: PitchTracker,
     marks: [Mark; MARKS],
     count: u64,
@@ -44,10 +47,15 @@ impl Analyzer {
         let max_p = SR / min_f0;
         let hist = History::new(16384);
         let start = hist.head as f64;
+        let mut edge = [Biquad::identity(); 2];
+        edge[0].highpass(3400.0, 0.541);
+        edge[1].highpass(3400.0, 1.307);
         let mut marks = [Mark::default(); MARKS];
         marks[0] = Mark { t: start, p: UNVOICED_P, voiced: false };
         Self {
             hist,
+            air: History::new(16384),
+            edge,
             tracker: PitchTracker::new(),
             marks,
             count: 1,
@@ -73,6 +81,8 @@ impl Analyzer {
     #[inline]
     pub fn push(&mut self, x: f32) {
         self.hist.push(x);
+        let a = self.edge[0].tick(x);
+        self.air.push(self.edge[1].tick(a));
         self.tracker.push(x);
         self.advance();
     }
@@ -268,11 +278,14 @@ pub struct Shape {
     pub jitter: f32,
     pub tremor: f32,
     pub tremor_hz: f32,
+    /// 0..1 fresh air in every cycle. Raising the pitch uses each cycle twice, and
+    /// hearing the same air twice is what makes a changed voice buzz like a robot.
+    pub air: f32,
 }
 
 impl Default for Shape {
     fn default() -> Self {
-        Self { ratio: 1.0, intonation: 1.0, floor: 0.0, fixed_hz: 0.0, quantise: 0.0, formant: 1.0, jitter: 0.0, tremor: 0.0, tremor_hz: 5.0 }
+        Self { ratio: 1.0, intonation: 1.0, floor: 0.0, fixed_hz: 0.0, quantise: 0.0, formant: 1.0, jitter: 0.0, tremor: 0.0, tremor_hz: 5.0, air: 0.0 }
     }
 }
 
@@ -376,6 +389,10 @@ impl Synth {
                 self.trem = (self.trem + sh.tremor_hz * m.p / SR).fract();
                 fo *= 1.0 + sh.tremor * 0.045 * (self.trem * std::f32::consts::TAU).sin();
             }
+            if sh.air > 0.0 {
+                // No throat repeats itself exactly.
+                fo *= 1.0 + sh.air * 0.006 * self.noise.tick();
+            }
             if sh.jitter > 0.0 {
                 fo *= 1.0 + sh.jitter * 0.05 * self.noise.tick();
             }
@@ -397,6 +414,13 @@ impl Synth {
             }
             None => self.lay(an, m.t, beta, wo, gain),
         }
+        if m.voiced && sh.air > 0.0 {
+            // Trade the air of this cycle for air from a little earlier, at the same power.
+            let turn = sh.air * std::f32::consts::FRAC_PI_2;
+            let back = m.p as f64 * (0.55 + 0.45 * self.noise.tick() as f64);
+            self.lay_air(an, m.t, beta, wo, gain * (turn.cos() - 1.0));
+            self.lay_air(an, m.t - back, beta, wo, gain * turn.sin());
+        }
         self.next += step as f64;
     }
 
@@ -416,14 +440,21 @@ impl Synth {
 
     /// Add one windowed cycle, taken around `t`, at the place of the next output cycle.
     fn lay(&mut self, an: &Analyzer, t: f64, beta: f32, wo: f32, gain: f32) {
+        self.put(&an.hist, t, beta, wo, gain);
+    }
+    fn lay_air(&mut self, an: &Analyzer, t: f64, beta: f32, wo: f32, gain: f32) {
+        self.put(&an.air, t, beta, wo, gain);
+    }
+
+    fn put(&mut self, hist: &History, t: f64, beta: f32, wo: f32, gain: f32) {
         let first = (self.next - wo as f64).ceil().max(self.read as f64) as u64;
         let end = (self.next + wo as f64).floor() as u64;
         let len = (end.saturating_sub(first) + 1) as usize;
         let src0 = t + (first as f64 - self.next) * beta as f64;
         let base = src0.floor() as i64 - 4;
         let need = (len as f64 * beta as f64) as usize + TAPS + 6;
-        let avail = (an.hist.head as i64 - base).max(0) as usize;
-        let src = an.hist.slice(base as u64, need.min(avail));
+        let avail = (hist.head as i64 - base).max(0) as usize;
+        let src = hist.slice(base as u64, need.min(avail));
         // Hann window by rotation, no cosine per sample.
         let dw = std::f32::consts::PI / wo;
         let mut ph = ((first as f64 - self.next) as f32) * dw;

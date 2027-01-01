@@ -58,6 +58,12 @@ pub struct VoiceParams {
     pub reverb_size: f32,
     /// 0..1 towards a woman's voice, and what kind: average pitch, then
     /// 0..1 for smaller throat, melody, air and less chest (0.5 is typical)
+    /// 0..1 how much like a child; the next four shape it
+    pub kid: f32,
+    pub kid_hz: f32,
+    pub kid_size: f32,
+    pub kid_lively: f32,
+    pub kid_boyish: f32,
     pub feminine: f32,
     pub feminine_hz: f32,
     pub feminine_size: f32,
@@ -128,6 +134,11 @@ impl Default for VoiceParams {
             echo_ms: 180.0,
             reverb: 0.0,
             reverb_size: 0.5,
+            kid: 0.0,
+            kid_hz: 265.0,
+            kid_size: 0.5,
+            kid_lively: 0.5,
+            kid_boyish: 0.5,
             feminine: 0.0,
             feminine_hz: 205.0,
             feminine_size: 0.5,
@@ -173,6 +184,7 @@ impl VoiceParams {
         for v in [&mut self.pitch_snap, &mut self.breath, &mut self.roughness, &mut self.tremor, &mut self.layer1, &mut self.layer2,
             &mut self.robot, &mut self.ring, &mut self.compression, &mut self.de_ess, &mut self.distortion, &mut self.radio,
             &mut self.radio_noise, &mut self.chorus, &mut self.echo, &mut self.reverb, &mut self.reverb_size,
+            &mut self.kid, &mut self.kid_size, &mut self.kid_lively, &mut self.kid_boyish,
             &mut self.feminine, &mut self.feminine_size, &mut self.feminine_melody, &mut self.feminine_soft, &mut self.feminine_chest,
             &mut self.whisper, &mut self.nasal, &mut self.crush, &mut self.crush_rate, &mut self.wobble, &mut self.wah, &mut self.flanger,
             &mut self.underwater, &mut self.dropout, &mut self.stutter, &mut self.echo_repeats] {
@@ -194,6 +206,7 @@ impl VoiceParams {
         for v in self.eq.iter_mut() {
             c(v, -15.0, 15.0, 0.0);
         }
+        c(&mut self.kid_hz, 220.0, 380.0, d.kid_hz);
         c(&mut self.feminine_hz, 160.0, 280.0, d.feminine_hz);
         c(&mut self.tremor_hz, 1.0, 14.0, d.tremor_hz);
         c(&mut self.wobble_hz, 0.3, 20.0, d.wobble_hz);
@@ -204,15 +217,40 @@ impl VoiceParams {
         self
     }
 
-    /// Work the feminine settings into the others. Pitch alone sounds like a
+    /// How far to go to the pitch of a woman or a child
+    pub fn aim(&self) -> f32 {
+        if self.kid > 0.0 { self.kid } else if self.feminine > 0.0 { self.feminine } else { 1.0 }
+    }
+
+    /// Work the kid settings into the others: a small throat, a lively melody, and
+    /// for a boy less air and more edge than for a girl.
+    fn childlike(mut self) -> Self {
+        let (f, b) = (self.kid, self.kid_boyish);
+        self.target_hz = self.kid_hz;
+        self.formant = (self.formant + f * (3.6 + 4.4 * self.kid_size)).min(12.0);
+        self.intonation = (self.intonation * (1.0 + f * 0.5 * self.kid_lively)).min(2.0);
+        self.breath = (self.breath + f * 0.22 * (1.0 - b)).min(1.0);
+        self.roughness = (self.roughness + f * 0.10 * b).min(1.0);
+        self.bass -= f * 4.0;
+        self.warmth += f * 1.5 * b;
+        self.treble -= f * 1.5 * b;
+        self.compression = (self.compression + f * 0.2).min(1.0);
+        self.de_ess = (self.de_ess + f * 0.5).min(1.0);
+        self
+    }
+
+    /// Work the feminine or kid settings into the others. Pitch alone sounds like a
     /// man talking high; the throat, the melody and the chest matter as much.
     pub fn feminised(mut self) -> Self {
+        if self.kid > 0.0 {
+            return self.childlike();
+        }
         let f = self.feminine;
         if f > 0.0 {
             self.target_hz = self.feminine_hz;
             self.formant = (self.formant + f * (1.6 + 4.2 * self.feminine_size)).min(12.0);
             self.intonation = (self.intonation * (1.0 + f * 0.4 * self.feminine_melody)).min(2.0);
-            self.breath = (self.breath + f * 0.36 * self.feminine_soft).min(1.0);
+            self.breath = (self.breath + f * 0.24 * self.feminine_soft).min(1.0);
             self.bass -= f * 6.0 * self.feminine_chest;
             self.warmth += f * 0.5;
             self.treble += f;

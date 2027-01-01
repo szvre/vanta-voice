@@ -5,6 +5,7 @@ export type Params = {
   robot: number; robotHz: number; ring: number; ringHz: number;
   bass: number; warmth: number; tone: number; brightness: number; treble: number; resonance: number; resonanceHz: number; eq: number[];
   compression: number; deEss: number; distortion: number; radio: number; radioNoise: number; squelch: boolean;
+  kid: number; kidHz: number; kidSize: number; kidLively: number; kidBoyish: number;
   feminine: number; feminineHz: number; feminineSize: number; feminineMelody: number; feminineSoft: number; feminineChest: number;
   whisper: number; tremorHz: number; nasal: number; crush: number; crushRate: number; wobble: number; wobbleHz: number; wah: number; wahHz: number;
   flanger: number; underwater: number; dropout: number; stutter: number; stutterMs: number; echoRepeats: number;

@@ -100,7 +100,10 @@ fn float_format(ch: u16) -> WAVEFORMATEX {
 }
 
 /// `period` asks for a shorter device period than the usual 10 ms where the driver allows it.
-fn start(dev: &IMMDevice, loopback: bool, period: Option<u32>) -> Result<Opened> {
+///
+/// `spare` is how long the device keeps sound for us while this PC is too busy
+/// to collect it, in 100 ns. It adds no delay.
+fn start(dev: &IMMDevice, loopback: bool, period: Option<u32>, spare: i64) -> Result<Opened> {
     unsafe {
         let mut client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
         let event = Event::new()?;
@@ -125,7 +128,7 @@ fn start(dev: &IMMDevice, loopback: bool, period: Option<u32>) -> Result<Opened>
                 }
             }
             if done.is_none() {
-                client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, mix, None)?;
+                client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, spare, 0, mix, None)?;
                 done = Some((ch, 480));
             }
         }
@@ -136,7 +139,7 @@ fn start(dev: &IMMDevice, loopback: bool, period: Option<u32>) -> Result<Opened>
                 // Any other device format: Windows' own high quality converter.
                 let f = float_format(2);
                 let extra = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-                client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags | extra, 0, 0, &f, None)?;
+                client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags | extra, spare, 0, &f, None)?;
                 (2, 480)
             }
         };
@@ -161,7 +164,7 @@ unsafe impl Send for Capture {}
 impl Capture {
     pub fn open(id: &str, loopback: bool, period: Option<u32>) -> Result<Self> {
         com();
-        let o = start(&open(id)?, loopback, period)?;
+        let o = start(&open(id)?, loopback, period, 1_500_000)?;
         Self::go(o)
     }
 
@@ -375,8 +378,9 @@ impl Feed {
                         if self.running {
                             self.running = false;
                             self.underruns += 1;
-                            // Late data happened once, so leave a little more room from now on.
-                            self.target = (self.target + 48.0).min(2400.0);
+                            // Late once means late again while the game runs: leave 5 ms more
+                            // room from now on, so a busy PC is heard once or twice, not for minutes.
+                            self.target = (self.target + 240.0).min(3840.0);
                         }
                         self.push(self.h[self.at + TAPS - 1].map(|v| v * 0.97));
                         self.frac -= 1.0;
@@ -406,10 +410,21 @@ pub struct RenderStats {
     pub failed: AtomicBool,
 }
 
+/// Windows turns every other program down by 80 % while a call is on. For the
+/// virtual microphone that would be the call itself going quiet.
+fn never_duck(c: &IAudioClient) {
+    unsafe {
+        if let Ok(s) = c.GetService::<IAudioSessionControl>().and_then(|s| s.cast::<IAudioSessionControl2>()) {
+            let _ = s.SetDuckingPreference(true);
+        }
+    }
+}
+
 /// Runs one playback device until `stop` is set or the device disappears.
 pub fn render_loop(id: &str, period: Option<u32>, slack: usize, src_block: usize, c: Consumer<Frame>, stop: &AtomicBool, st: &RenderStats) -> Result<()> {
     com();
-    let o = start(&open(id)?, false, period)?;
+    let o = start(&open(id)?, false, period, 0)?;
+    never_duck(&o.client);
     let r: IAudioRenderClient = unsafe { o.client.GetService()? };
     let _rt = ProAudio::enter();
     st.period.store(o.period as u32, Relaxed);

@@ -45,7 +45,9 @@ export function SkipBar({ t, onCrop }: { t: Take; onCrop: () => void }) {
 }
 
 /** Choose the part to keep with two handles. */
-export function Crop({ t, onClose }: { t: Take; onClose: () => void }) {
+/** With `clip` it is a file that is not a recording yet, and the part becomes a sound. */
+export function Crop({ t, onClose, clip }: { t: Take; onClose: () => void; clip?: (name: string, from: number, to: number) => Promise<boolean> }) {
+  const [name, setName] = useState(t.name);
   const [a, setA] = useState(0), [b, setB] = useState(t.seconds), [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null), head = useRef<HTMLElement>(null), len = Math.max(0.1, t.seconds), least = Math.min(0.2, len);
   const ends = useRef({ a, b }); ends.current = { a, b };
@@ -65,7 +67,8 @@ export function Crop({ t, onClose }: { t: Take; onClose: () => void }) {
     onPointerMove: (e: PointerEvent) => { if (!(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) return; const r = box.current!.getBoundingClientRect(); set(((e.clientX - r.left) / r.width) * len); },
   });
   const keys = (v: number, set: (v: number) => void) => (e: KeyboardEvent) => { const d = e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : 0; if (d) { e.preventDefault(); stop(); set(v + d * (e.shiftKey ? 1 : 0.1)); } };
-  const listen = () => { if (on) return stop(); mine.current = true; run("take.play", { id: t.id, at: a }); };
+  const listen = () => { if (on) return stop(); mine.current = true; clip ? run("clip.play", { path: t.path, seconds: t.seconds, at: a }) : run("take.play", { id: t.id, at: a }); };
+  const add = () => { stop(); setBusy(true); clip!(name.trim() || t.name, a, b).then((ok) => ok || setBusy(false)); };
   const save = (copy: boolean) => {
     stop(); setBusy(true);
     run("take.crop", { id: t.id, from: a, to: b, copy }).then((r) => { setBusy(false); if (r !== undefined) { toast(copy ? "Saved as a new recording." : "Cropped.", "ok", `${tenths(b - a)} long`); onClose(); } });
@@ -74,7 +77,7 @@ export function Crop({ t, onClose }: { t: Take; onClose: () => void }) {
   const Edge = ({ name, v, set }: { name: string; v: number; set: (v: number) => void }) => (
     <div class="edge"><small class="soft">{name}</small><span><button class="icon small" aria-label={`${name} earlier`} title="A tenth of a second earlier" onClick={() => { stop(); set(v - 0.1); }}>−</button><b class="num">{tenths(v)}</b><button class="icon small" aria-label={`${name} later`} title="A tenth of a second later" onClick={() => { stop(); set(v + 0.1); }}>+</button></span></div>);
   return (
-    <Dialog wide title={`Crop ${t.name}`} onClose={() => !busy && onClose()}>
+    <Dialog wide title={clip ? "Choose the part you want" : `Crop ${t.name}`} onClose={() => !busy && onClose()}>
       <p class="soft">Drag the two handles. The bright part between them is what you keep.</p>
       <div class="crop" ref={box}>
         <Wave peaks={t.peaks} />
@@ -85,8 +88,10 @@ export function Crop({ t, onClose }: { t: Take; onClose: () => void }) {
         <button class="grip" role="slider" aria-label="End" aria-valuemin={0} aria-valuemax={len} aria-valuenow={b} aria-valuetext={tenths(b)} style={{ left: pc(b) }} {...hold(right) as any} onKeyDown={keys(b, right)} />
       </div>
       <div class="edges">{Edge({ name: "Start", v: a, set: left })}<button class="btn" onClick={listen}>{on ? <Pause size={15} /> : <Play size={15} />}{on ? "Stop" : "Listen to this part"}</button>{Edge({ name: "End", v: b, set: right })}</div>
-      <p class="soft">You keep <b class="num">{tenths(b - a)}</b> of {tenths(len)}. If you crop this one, the full version goes to the Recycle Bin.</p>
-      <footer><button class="btn" disabled={busy || whole} onClick={() => save(true)}>Save as a new one</button><button class="btn main" disabled={busy || whole} onClick={() => save(false)}>{busy ? "Cropping…" : "Crop this one"}</button></footer>
+      {clip && <label class="field"><span>Name</span><input value={name} maxLength={80} onInput={(e) => setName(e.currentTarget.value)} /></label>}
+      <p class="soft">You keep <b class="num">{tenths(b - a)}</b> of {tenths(len)}.{clip ? " Short sounds work best on a soundboard." : " If you crop this one, the full version goes to the Recycle Bin."}</p>
+      {clip ? <footer><button class="btn" disabled={busy} onClick={onClose}>Back</button><button class="btn main" disabled={busy} onClick={add}>{busy ? "Adding…" : "Add to soundboard"}</button></footer>
+      : <footer><button class="btn" disabled={busy || whole} onClick={() => save(true)}>Save as a new one</button><button class="btn main" disabled={busy || whole} onClick={() => save(false)}>{busy ? "Cropping…" : "Crop this one"}</button></footer>}
     </Dialog>
   );
 }

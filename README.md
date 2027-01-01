@@ -27,6 +27,10 @@ Threads: the microphone clock drives one real-time audio thread. Each output has
 
 Instant replay listens to every program except this one (WASAPI process loopback, exclude mode), so "Hear myself" never ends up in it; soundboard sounds are added separately. Windows versions before 2004 fall back to the output device. Recordings over 15 minutes are played in parts (`Listen` in `app/src/ipc.rs`).
 
+**Add from Medal** reads the clip list Medal keeps on the same PC (`app/src/medal.rs`, a temporary copy of its database) and saves the chosen part as sound only. Nothing is uploaded, and links to medal.tv are not supported.
+
+If voice chat cuts sounds out, turn off its own noise suppression and automatic sensitivity. Vanta Voice itself asks Windows not to turn it down during calls.
+
 Shortcuts use Raw Input. When another program has reserved a combination (NVIDIA Overlay takes Ctrl+Alt+R and Ctrl+Alt+M), Windows only delivers its release, so `hotkeys.rs` acts on that and the interface shows a warning.
 
 Checks: `crates/engine/examples/heard.rs` (what is captured) and `files.rs` (what is saved).

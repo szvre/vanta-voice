@@ -34,7 +34,7 @@ function Gaming() {
       <section class="card rows">
         <Row label="Shortcut" detail="Starts gaming mode from anywhere"><KeyButton action="gaming" label="Gaming mode" /></Row>
         <Row label="Delay" detail="Lowest reacts fastest. Choose Safe if you hear crackling while a heavy game runs"><Pills label="Delay" value={a.latency} options={[{ value: "low", label: "Lowest" }, { value: "balanced", label: "Balanced" }, { value: "safe", label: "Safe" }]} onChange={(latency) => setAudio({ latency })} /></Row>
-        <Toggle label="Low performance mode" detail="No animations or live drawing while this window is open" on={p.lowPower} onChange={(lowPower) => setPrefs({ lowPower })} />
+        <Toggle label="Low performance mode" detail="No animations and slower meters. Behind a game the window already slows down by itself" on={p.lowPower} onChange={(lowPower) => setPrefs({ lowPower })} />
         <Toggle label="Keep running when closed" detail="The close button then works like gaming mode" on={p.closeToTray} onChange={(closeToTray) => setPrefs({ closeToTray })} />
       </section>
       <section class="card"><h3>Right now</h3><dl class="stats"><div><dt>Added delay</dt><dd><Live of={(m) => `${Math.round(m.delay)} ms`} /></dd></div><div><dt>Audio time in use</dt><dd><Live of={(m) => `${(m.load * 100).toFixed(1)}%`} /></dd></div><div><dt>Gaps in the sound</dt><dd><Live of={(m) => String(m.underruns)} /></dd></div></dl></section>

@@ -249,6 +249,32 @@ impl App {
                 self.emit("boards", json!(self.store.boards));
                 self.emit("hotkeys", json!(self.store.settings.hotkeys));
             }
+            "medal.list" | "medal.folder" => {
+                let (id, cur, ask) = (id.clone(), self.store.settings.app.medal_folder.clone(), cmd == "medal.folder");
+                self.work(
+                    move || {
+                        let new = ask.then(|| rfd::FileDialog::new().set_title("Where are your Medal clips?").pick_folder()).flatten();
+                        let f = new.map_or(cur, |p| p.to_string_lossy().to_string());
+                        (crate::medal::list(&f), f)
+                    },
+                    move |app, (l, f)| {
+                        if app.store.settings.app.medal_folder != f {
+                            app.store.settings.app.medal_folder = f;
+                            app.store.dirty.settings = true;
+                        }
+                        app.reply(&id, Ok(json!(l)));
+                    },
+                );
+                return None;
+            }
+            // A video or sound that is not on the soundboard yet
+            "clip.open" => {
+                let (id, p) = (id.clone(), PathBuf::from(text(a, "path")));
+                self.work(move || sounds::probe_any(&p), move |app, r| app.reply(&id, r.map(|p| json!({"seconds": p.seconds, "peaks": p.peaks}))));
+                return None;
+            }
+            "clip.play" => self.play_take(text(a, "path").into(), a["seconds"].as_f64().unwrap_or(0.0) as f32, a["at"].as_f64().unwrap_or(0.0) as f32, false),
+            "clip.add" => return self.sound_from_clip(a, id),
             "sound.play" => self.play_sound(a["id"].as_u64().unwrap_or(0), on(a, "private")),
             "sound.starter" => self.add_starter(),
             "sound.record" => self.toggle_clip(),
@@ -747,8 +773,17 @@ impl App {
                     let id = new_id();
                     let ext = f.extension().unwrap_or_default().to_string_lossy().to_lowercase();
                     // A copy of our own keeps working when the original is moved.
-                    let file = format!("{id}.{}", safe_name(&ext));
-                    std::fs::copy(&f, dir.join(&file)).map_err(|e| format!("\"{name}\" couldn't be copied: {e}"))?;
+                    // Of a video only the sound is kept, which is far smaller.
+                    let video = ["mp4", "mkv", "webm", "mov"].contains(&ext.as_str());
+                    let file = if video { format!("{id}.flac") } else { format!("{id}.{}", safe_name(&ext)) };
+                    let to = dir.join(&file);
+                    if video {
+                        sounds::crop(&f, &to, Format::Flac, 0, 0.0, f64::INFINITY).inspect_err(|_| {
+                            let _ = std::fs::remove_file(&to);
+                        })?;
+                    } else {
+                        std::fs::copy(&f, &to).map_err(|e| format!("\"{name}\" couldn't be copied: {e}"))?;
+                    }
                     if ours {
                         let _ = std::fs::remove_file(&f);
                     }
@@ -785,6 +820,41 @@ impl App {
                 }
             },
         );
+    }
+
+    /// Put a part of a clip on the soundboard. Only its sound is kept.
+    fn sound_from_clip(&mut self, a: &Value, id: &Value) -> Option<R> {
+        let (from, to, path) = (a["from"].as_f64().unwrap_or(0.0), a["to"].as_f64().unwrap_or(0.0), PathBuf::from(text(a, "path")));
+        if to - from < 0.1 {
+            return Some(Err("Keep at least a tenth of a second.".into()));
+        }
+        if to - from > sounds::MAX_SECONDS as f64 {
+            return Some(Err("Sounds can be up to 15 minutes long. Keep a shorter part.".into()));
+        }
+        let name: String = text(a, "name").trim().chars().take(80).collect();
+        let (dir, board, id, category) = (self.store.dir.join("sounds"), self.store.boards.active().id, id.clone(), text(a, "category").to_string());
+        self.work(
+            move || -> Result<Sound, String> {
+                let id = new_id();
+                let file = format!("{id}.flac");
+                let new = dir.join(&file);
+                let p = sounds::crop(&path, &new, Format::Flac, 0, from, to).and_then(|_| sounds::probe(&new)).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&new);
+                })?;
+                Ok(Sound { id, name: if name.is_empty() { "Medal clip".into() } else { name }, file, category, level: p.gain_db, seconds: p.seconds, peaks: p.peaks, ..Default::default() })
+            },
+            move |app, r| {
+                let r = r.and_then(|s| {
+                    let b = app.store.boards.boards.iter_mut().find(|b| b.id == board).ok_or("That soundboard no longer exists.")?;
+                    b.sounds.push(s);
+                    app.store.dirty.boards = true;
+                    app.emit("boards", json!(app.store.boards));
+                    Ok(Value::Null)
+                });
+                app.reply(&id, r);
+            },
+        );
+        None
     }
 
     pub fn apply_replay(&self) {

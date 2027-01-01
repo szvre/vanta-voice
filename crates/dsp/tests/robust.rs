@@ -49,6 +49,7 @@ fn no_setting_stalls_or_breaks() {
     all.push(("wet".into(), VoiceParams { whisper: 1.0, nasal: 1.0, underwater: 1.0, echo: 1.0, echo_repeats: 1.0, echo_ms: 20.0, ..d }));
     for v in [0.01, 1.0] {
         all.push((format!("feminine {v}"), VoiceParams { feminine: v, feminine_hz: 280.0, feminine_size: 1.0, feminine_melody: 1.0, feminine_soft: 1.0, feminine_chest: 1.0, ..d }));
+        all.push((format!("kid {v}"), VoiceParams { kid: v, kid_hz: 380.0, kid_size: 1.0, kid_lively: 1.0, kid_boyish: 1.0, ..d }));
     }
     for db in [-15.0, 15.0] {
         all.push((format!("tone {db}"), VoiceParams { bass: db, warmth: db, tone: db, brightness: db, treble: db, resonance: db, eq: [db; 8], output: -12.0, ..d }));
@@ -124,6 +125,18 @@ fn feminine_goes_part_or_all_of_the_way() {
     assert!((140.0..165.0).contains(&half), "half {half}");
     assert!((195.0..215.0).contains(&all), "all {all}");
     assert!((195.0..215.0).contains(&woman), "woman {woman}");
+}
+
+#[test]
+fn a_kid_gets_the_pitch_that_was_asked_for() {
+    for hz in [230.0, 300.0] {
+        let mut c = VoiceChain::new(78.0);
+        c.set(&VoiceParams { kid: 1.0, kid_hz: hz, ..Default::default() });
+        let mut y = buzz(110.0, 288_000);
+        c.process(&mut y);
+        let p = pitch_of(&y[192_000..]);
+        assert!((p / hz - 1.0).abs() < 0.06, "{hz}: {p}");
+    }
 }
 
 #[test]

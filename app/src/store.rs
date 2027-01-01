@@ -60,10 +60,12 @@ pub struct AppPrefs {
     pub accent: String,
     pub zoom: f64,
     pub window: [i32; 2],
+    /// Where Medal's clips are, empty to find them by itself
+    pub medal_folder: String,
 }
 impl Default for AppPrefs {
     fn default() -> Self {
-        Self { close_to_tray: true, start_hidden: false, low_power: false, popups: true, setup_done: false, background: "#0c0d12".into(), text: "#e9ebf2".into(), accent: "#7c8cff".into(), zoom: 1.0, window: [1240, 800] }
+        Self { close_to_tray: true, start_hidden: false, low_power: false, popups: true, setup_done: false, background: "#0c0d12".into(), text: "#e9ebf2".into(), accent: "#7c8cff".into(), zoom: 1.0, window: [1240, 800], medal_folder: String::new() }
     }
 }
 

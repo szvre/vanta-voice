@@ -23,6 +23,7 @@ fn main() {
         println!("{n}"); show("  himself", &x);
         for f in [0.5, 0.8, 1.0] { show(&format!("  {:.0}%", f * 100.0), &run(&x, &VoiceParams { feminine: f, ..Default::default() })); }
     }
+    for h in [225.0, 265.0, 320.0] { show(&format!("kid at {h} Hz"), &run(&man, &VoiceParams { kid: 1.0, kid_hz: h, ..Default::default() })); }
     // A woman should stay as she is.
     for w in &a[1..] { show("a woman at 100%", &run(&analyze::read(w), &VoiceParams { feminine: 1.0, ..Default::default() })); }
 }

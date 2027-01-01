@@ -5,6 +5,8 @@
 mod driver;
 mod hotkeys;
 mod ipc;
+mod medal;
+mod sqlite;
 mod overlay;
 mod starter;
 mod store;
@@ -92,6 +94,7 @@ fn main() {
         return;
     };
 
+    win::full_speed();
     let store = Store::open(win::data_folder());
     let p = proxy.clone();
     let engine = Engine::start(store.settings.audio.clone(), Arc::new(move |n| {
@@ -246,13 +249,20 @@ impl App {
             .to_string();
         if cfg!(feature = "uitest") {
             if let Ok(port) = std::env::var("VANTA_VOICE_DEBUG") {
-                flags += &format!(" --remote-debugging-port={port}");
+                // Draw even while the screen is locked or something covers the window.
+                flags = flags.replace("--disable-features=", "--disable-features=CalculateNativeWinOcclusion,");
+                flags += &format!(" --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --remote-debugging-port={port}");
             }
         }
         let bg = u32::from_str_radix(a.background.trim_start_matches('#'), 16).unwrap_or(0x0c0d12);
         let view = WebViewBuilder::new_with_web_context(&mut self.web)
-            .with_custom_protocol("vv".into(), |_, req| asset(req.uri().path()))
+            .with_custom_protocol("vv".into(), |_, req| match req.uri().path().strip_prefix("/medal/") {
+                Some(n) => picture(n),
+                None => asset(req.uri().path()),
+            })
             .with_url("http://vv.localhost/index.html")
+            // Tests also have to run while the screen is off, when no frame is ever drawn.
+            .with_initialization_script(if cfg!(feature = "uitest") { "window.requestAnimationFrame=f=>setTimeout(()=>f(performance.now()),16);window.cancelAnimationFrame=clearTimeout" } else { "" })
             .with_background_color(((bg >> 16) as u8, (bg >> 8) as u8, bg as u8, 255))
             .with_devtools(cfg!(debug_assertions))
             .with_browser_accelerator_keys(cfg!(debug_assertions))
@@ -418,6 +428,16 @@ impl App {
         self.mic_problem = bad;
         self.emit("status", json!(st));
     }
+}
+
+fn picture(n: &str) -> Answer {
+    let b = medal::image(n);
+    wry::http::Response::builder()
+        .status(if b.is_some() { 200 } else { 404 })
+        .header("Content-Type", "image/jpeg")
+        .header("Cache-Control", "no-store")
+        .body(std::borrow::Cow::Owned(b.unwrap_or_default()))
+        .unwrap_or_default()
 }
 
 fn fatal(m: &str) {

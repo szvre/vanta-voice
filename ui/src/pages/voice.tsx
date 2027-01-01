@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Activity, AudioWaveform, Bot, ChartNoAxesColumn, Headphones, MoreHorizontal, Mountain, Music, PersonStanding, Radio, Repeat, RotateCcw, Save, SlidersHorizontal, Trash2, Users, Venus, Volume2, Wind, Zap } from "lucide-preact";
+import { Activity, AudioWaveform, Baby, Bot, ChartNoAxesColumn, Headphones, MoreHorizontal, Mountain, Music, PersonStanding, Radio, Repeat, RotateCcw, Save, SlidersHorizontal, Trash2, Users, Venus, Volume2, Wind, Zap } from "lucide-preact";
 import { Ask, KeyButton, Menu, Pills, Row, Slider, Toggle, pct, signed } from "../controls";
 import { PLAIN, audio, changed, loaded, open, run, saved, setAudio, toast, tweak } from "../state";
 import type { Params } from "../types";
@@ -18,16 +18,17 @@ export function VoicePage() {
     <Slider label={label} value={p[k] as number} min={min} max={max} step={step} from={from} reset={PLAIN[k] as number} format={format} onChange={(x) => tweak({ [k]: x } as Partial<Params>)} />;
   const P = (k: keyof Params, label: string) => S(k, label, 0, 1, 0.01, pct, 0);
   const D = (k: keyof Params, label: string) => S(k, label, -15, 15, 0.5, db, 0);
-  /** Any of the feminine details switches the whole thing on */
-  const F = (k: keyof Params, label: string, min: number, max: number, step: number, format: (v: number) => string) =>
-    <Slider label={label} value={p[k] as number} min={min} max={max} step={step} from={min} reset={PLAIN[k] as number} format={format} onChange={(x) => tweak({ [k]: x, ...(p.feminine ? {} : { feminine: 0.9 }) } as Partial<Params>)} />;
+  /** A woman or a child, never both. Moving one of the details switches the whole thing on. */
+  const who = (w: "feminine" | "kid", to: Partial<Params>) => tweak({ ...(w === "kid" ? { feminine: 0 } : { kid: 0 }), ...(p[w] ? {} : { [w]: 0.9 }), ...to });
+  const W = (w: "feminine" | "kid", k: keyof Params, label: string, min = 0, max = 1, step = 0.01, format: (v: number) => string = pct) =>
+    <Slider label={label} value={p[k] as number} min={min} max={max} step={step} from={min} reset={PLAIN[k] as number} format={format} onChange={(x) => who(w, { [k]: x } as Partial<Params>)} />;
   const aim = p.targetHz > 0;
   const pitch = () => (aim ? S("targetHz", "Pitch", 60, 350, 1, (x) => `${Math.round(x)} Hz`, 60) : S("pitch", "Pitch", -12, 12, 0.1, steps, 0));
   const hz = (x: number) => `${x < 10 ? x.toFixed(1) : Math.round(x)} times a second`, ms = (x: number) => `${Math.round(x)} ms`;
   const groups: Group[] = [
     { id: "easy", name: "Simple", icon: SlidersHorizontal, about: "The most useful sliders in one place.", keys: [], items: [
       [pitch(), "Left is lower, right is higher"],
-      [S("formant", "Age", -7, 12, 0.1, steps, 0), "Left sounds older and bigger, right sounds younger and smaller"],
+      [S("formant", "Age", -7, 12, 0.1, steps, 0), "Left sounds older and bigger, right sounds younger and smaller. For a child, use Kid"],
       [S("intonation", "Expression", 0, 2, 0.01, pct, 1), "Left is flat like a robot, right is lively"],
       [P("breath", "Breathiness"), "Adds soft air, like speaking close to the mic"],
       [D("brightness", "Clarity"), "Left is dull, right is crisp"],
@@ -37,19 +38,25 @@ export function VoicePage() {
       [P("reverb", "Room"), "Puts you in a bigger space"],
       [S("intensity", "Strength", 0, 1, 0.01, pct, 0), "How much of all the changes to use"]] },
     { id: "feminine", name: "Feminine", icon: Venus, about: "Makes your voice sound like a woman's. Start with the first slider, then fine-tune.", keys: ["feminine", "feminineHz", "feminineSize", "feminineMelody", "feminineSoft", "feminineChest"], items: [
-      [P("feminine", "How feminine"), "Changes pitch, throat, melody and tone together. Around 80 to 100% works best"],
-      [F("feminineHz", "Pitch", 160, 280, 1, (x) => (x < 185 ? "Low" : x < 225 ? "Average" : x < 255 ? "High" : "Very high") + `, ${Math.round(x)} Hz`), "Your own pitch is measured and moved here"],
-      [F("feminineSize", "Younger or smaller", 0, 1, 0.01, pct), "Left is a grown woman, right is a girl"],
-      [F("feminineMelody", "Lively", 0, 1, 0.01, pct), "How much your voice goes up and down"],
-      [F("feminineSoft", "Soft and airy", 0, 1, 0.01, pct), "Adds gentle breath"],
-      [F("feminineChest", "Less chest", 0, 1, 0.01, pct), "Takes out the deep, heavy part of your voice"]] },
+      [W("feminine", "feminine", "How feminine"), "Changes pitch, throat, melody and tone together. Around 80 to 100% works best"],
+      [W("feminine", "feminineHz", "Pitch", 160, 280, 1, (x) => (x < 185 ? "Low" : x < 225 ? "Average" : x < 255 ? "High" : "Very high") + `, ${Math.round(x)} Hz`), "Your own pitch is measured and moved here"],
+      [W("feminine", "feminineSize", "Younger or smaller"), "Left is a grown woman, right is a girl"],
+      [W("feminine", "feminineMelody", "Lively"), "How much your voice goes up and down"],
+      [W("feminine", "feminineSoft", "Soft and airy"), "Adds gentle breath"],
+      [W("feminine", "feminineChest", "Less chest"), "Takes out the deep, heavy part of your voice"]] },
+    { id: "kid", name: "Kid", icon: Baby, about: "Makes you sound like a child. Start with the first slider, then fine-tune.", keys: ["kid", "kidHz", "kidSize", "kidLively", "kidBoyish"], items: [
+      [W("kid", "kid", "How childlike"), "Changes pitch, throat and melody together. Around 80 to 100% works best"],
+      [W("kid", "kidHz", "Pitch", 220, 380, 1, (x) => (x < 250 ? "Low" : x < 290 ? "Average" : x < 330 ? "High" : "Very high") + `, ${Math.round(x)} Hz`), "Your own pitch is measured and moved here"],
+      [W("kid", "kidSize", "Younger"), "Left is about twelve, right is about five"],
+      [W("kid", "kidLively", "Lively"), "How much your voice goes up and down"],
+      [W("kid", "kidBoyish", "Girl or boy"), "Left is softer like a girl, right is rougher like a boy"]] },
     { id: "pitch", name: "Pitch", icon: Music, about: "How high or low you speak.", keys: ["pitch", "targetHz", "intonation", "pitchSnap"], items: [
       [<Pills label="Pitch mode" value={aim ? "aim" : "shift"} onChange={(m) => tweak(m === "aim" ? { targetHz: 120, pitch: 0 } : { targetHz: 0 })} options={[{ value: "shift", label: "Higher or lower" }, { value: "aim", label: "Aim for a pitch" }]} />, aim ? "Your own pitch is measured while you talk and moved to this one" : "Moves your own pitch up or down"],
       [pitch(), "Left is lower, right is higher"],
       [S("intonation", "Melody", 0, 2, 0.01, pct, 1), "0% is one flat note, 100% is your own melody"],
       [P("pitchSnap", "Autotune"), "Snaps your voice to musical notes"]] },
     { id: "body", name: "Age and body", icon: PersonStanding, about: "The size of the person speaking.", keys: ["formant", "nasal", "resonance", "resonanceHz"], items: [
-      [S("formant", "Age", -7, 12, 0.1, steps, 0), "Left sounds older and bigger, right sounds younger and smaller"],
+      [S("formant", "Age", -7, 12, 0.1, steps, 0), "Left sounds older and bigger, right sounds younger and smaller. For a child, use Kid"],
       [P("nasal", "Blocked nose"), "Talks through the nose, like having a cold"],
       [D("resonance", "Resonance"), "Makes one part of your voice ring out or disappear"],
       [S("resonanceHz", "Resonance position", 150, 6000, 10, (x) => (x < 1000 ? `${Math.round(x)} Hz` : `${(x / 1000).toFixed(1)} kHz`), 150), "Left is the chest, right is the teeth. Needs Resonance"]] },
@@ -110,7 +117,9 @@ export function VoicePage() {
       [S("stutterMs", "Stutter length", 30, 220, 5, ms), "Short buzzes, long repeats whole sounds. Needs Stutter"]] },
   ];
   const differs = (k: keyof Params) => { const x = p[k], y = PLAIN[k]; return Array.isArray(x) ? x.some((n, i) => Math.abs(n - (y as number[])[i]) > 1e-3) : typeof x === "number" ? Math.abs(x - (y as number)) > 1e-3 : x !== y; };
-  const g = groups.find((x) => x.id === tab)!, used = g.keys.some(differs);
+  /** The details of Feminine and Kid do nothing while their first slider is at zero */
+  const inUse = (x: Group) => (x.id === "feminine" || x.id === "kid" ? p[x.id] > 0 : x.keys.some(differs));
+  const g = groups.find((x) => x.id === tab)!, used = inUse(g);
   return (
     <div class="page">
       <header class="title"><div><h1>Voice editor</h1><p class="soft">Move the sliders until you like how you sound. Friends hear the change straight away.</p></div>
@@ -121,7 +130,7 @@ export function VoicePage() {
         <span class="gap" />
         <button class="btn main" disabled={!changed.value || !!loaded.value} onClick={() => setBox(true)}><Save size={15} />Save this voice</button>
       </div>
-      <div class="cats" role="radiogroup" aria-label="Categories">{groups.map((x) => { const on = x.keys.some(differs); return (
+      <div class="cats" role="radiogroup" aria-label="Categories">{groups.map((x) => { const on = inUse(x); return (
         <button key={x.id} role="radio" aria-checked={x.id === tab} aria-label={x.name + (on ? ", changed" : "")} onClick={() => setTab(x.id)}><x.icon size={19} /><span>{x.name}</span>{on && <i title="Something here is changed" />}</button>); })}</div>
 
       <section class="card">

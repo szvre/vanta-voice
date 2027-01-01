@@ -9,6 +9,8 @@ use crate::{db, semis, tc, SR};
 
 const STEP: usize = 48;
 const N_EQ: usize = 17;
+/// Measured against recordings of real women, see examples/buzz.rs
+const AIR: f32 = 0.65;
 
 /// One complete voice: pitch and formants, character, tone, dynamics, space.
 pub struct VoiceChain {
@@ -113,7 +115,7 @@ impl VoiceChain {
 
     pub fn set(&mut self, p: &VoiceParams) {
         let p = p.sanitized().feminised();
-        self.aim = if p.feminine > 0.0 { p.feminine } else { 1.0 };
+        self.aim = p.aim();
         self.target = p.scaled();
         if self.fresh {
             self.cur = self.target;
@@ -192,9 +194,11 @@ impl VoiceChain {
         }
         let main = Shape {
             ratio: semis(st),
+            // The further the voice moves up, the more often each cycle is used.
+            air: ((st.max(0.0) + fm.max(0.0) * 0.6) / 11.0).min(AIR),
             intonation: p.intonation,
             // Women and children rarely drop into the range where men talk.
-            floor: if p.target_hz > 150.0 { 0.30 / self.aim.max(0.01) } else { 0.0 },
+            floor: if p.target_hz > 150.0 { 0.45 / self.aim.max(0.01) } else { 0.0 },
             fixed_hz: if p.robot > 0.02 { p.robot_hz } else { 0.0 },
             quantise: p.pitch_snap,
             formant: semis(fm),

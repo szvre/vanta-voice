@@ -14,6 +14,7 @@ export const audio = signal<T.Audio>(null as any);
 export const saved = signal<T.Saved[]>([]);
 /** The natural voice: every setting at its start */
 export const PLAIN: T.Params = {
+  kid: 0, kidHz: 265, kidSize: 0.5, kidLively: 0.5, kidBoyish: 0.5,
   feminine: 0, feminineHz: 205, feminineSize: 0.5, feminineMelody: 0.5, feminineSoft: 0.5, feminineChest: 0.5,
   whisper: 0, tremorHz: 5.2, nasal: 0, crush: 0, crushRate: 0, wobble: 0, wobbleHz: 5, wah: 0, wahHz: 1.5, flanger: 0, underwater: 0, dropout: 0, stutter: 0, stutterMs: 110, echoRepeats: 0.5,
   pitch: 0, formant: 0, targetHz: 0, intonation: 1, pitchSnap: 0, breath: 0, roughness: 0, tremor: 0, layer1: 0, layer1Pitch: -12, layer1Formant: -3, layer2: 0, layer2Pitch: -5, layer2Formant: -2,
@@ -77,13 +78,16 @@ export function tap(f: Tap) { taps.add(f); return () => void taps.delete(f); }
 export let last: T.Meters | null = null;
 
 function pump() {
-  let busy = false, at = 0;
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-  const frame = async (t: number) => {
-    // requestAnimationFrame stops by itself while the window is minimised or covered.
-    requestAnimationFrame(frame);
-    if (busy || t - at < (prefs.value.lowPower ? 120 : 32)) return;
-    busy = true; at = t;
+  // Behind a game five times a second is plenty. Waiting first and then asking for
+  // one frame matters: asking for every frame woke the window up to 240 times a
+  // second. A frame never comes while the window is minimised or covered.
+  const again = () => {
+    const away = !document.hasFocus();
+    document.documentElement.classList.toggle("away", away);
+    setTimeout(() => requestAnimationFrame(frame), away ? 200 : prefs.value.lowPower ? 120 : 30);
+  };
+  const frame = async () => {
     try {
       const m = await ask<T.Meters>("meters");
       last = m;
@@ -92,9 +96,10 @@ function pump() {
         live.value = { recording: m.recording, clip: m.clip, paused: m.paused, held, playing: p, gate: m.gate, talking: m.talking };
       taps.forEach((f) => f(m));
     } catch { /* the next frame asks again */ }
-    busy = false;
+    again();
   };
-  requestAnimationFrame(frame);
+  window.addEventListener("focus", () => document.documentElement.classList.remove("away"));
+  again();
 }
 
 export async function start() {

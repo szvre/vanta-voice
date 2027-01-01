@@ -1,7 +1,8 @@
 import { useState } from "preact/hooks";
-import { CircleDot, Copy, Headphones, MoreHorizontal, Pause, Pencil, Play, Plus, Repeat, Search, Settings2, Sparkles, Square, Star, Trash2, TriangleAlert } from "lucide-preact";
+import { CircleDot, Copy, Film, Headphones, MoreHorizontal, Pause, Pencil, Play, Plus, Repeat, Search, Settings2, Sparkles, Square, Star, Trash2, TriangleAlert } from "lucide-preact";
 import { Ask, Confirm, Dialog, KeyButton, Live, Menu, Pills, Row, Select, Slider, Toggle, Wave, volume } from "../controls";
 import { adding, audio, board, boards, live, open, record, run, setAudio, setRecord, setUi, setup, status, toast, ui } from "../state";
+import { Medal } from "../medal";
 import { clock, short } from "../util";
 import type { Sound, Sources } from "../types";
 
@@ -15,7 +16,7 @@ type Box = { kind: "newBoard" | "renameBoard" | "deleteBoard" | "newCat" | "rena
 export function Sounds() {
   const b = board.value, a = audio.value, st = status.value;
   const [q, setQ] = useState(""), [cat, setCat] = useState(""), [sort, setSort] = useState<"added" | "name" | "length" | "used">("added");
-  const [edit, setEdit] = useState<number | null>(null), [box, setBox] = useState<Box | null>(null), [held, setHeld] = useState(false);
+  const [edit, setEdit] = useState<number | null>(null), [box, setBox] = useState<Box | null>(null), [held, setHeld] = useState(false), [medal, setMedal] = useState(false);
   const at = cat === "*" || b.categories.includes(cat) ? cat : "", s = q.trim().toLowerCase();
   const list = b.sounds.filter((x) => (at === "" || (at === "*" ? x.favourite : x.category === at)) && (!s || x.name.toLowerCase().includes(s)));
   if (sort === "name") list.sort((x, y) => x.name.localeCompare(y.name));
@@ -44,6 +45,7 @@ export function Sounds() {
             { label: "Rename this soundboard", icon: Pencil, onClick: () => setBox({ kind: "renameBoard" }) },
             boards.value.boards.length > 1 && { label: "Delete this soundboard", icon: Trash2, danger: true, onClick: () => setBox({ kind: "deleteBoard" }) },
           ]} />
+          <button class="btn" onClick={() => setMedal(true)}><Film size={16} />Add from Medal</button>
           <button class="btn main" onClick={() => run("sound.add", { category: at && at !== "*" ? at : null })}><Plus size={16} />Add sounds</button>
         </div>
       </header>
@@ -112,6 +114,13 @@ export function Sounds() {
         </section>
       </div>
 
+      <details class="card help"><summary><b>Sounds or your voice cutting out in a call?</b><small>It's usually the voice chat removing them as noise. Click to see the fix</small></summary>
+        <div><h3>Discord</h3><p>Open User Settings, then Voice. Set the input profile to <b>Studio</b>. If you don't see that, set noise suppression to <b>None</b>, and turn off echo cancellation, automatic gain control and automatic input sensitivity, then drag the sensitivity to the left.</p></div>
+        <div><h3>Minecraft Simple Voice Chat</h3><p>Open its settings, turn the <b>denoiser off</b>, and use push to talk or a low voice activation level. With push to talk, hold the key while a sound plays.</p></div>
+        <div><h3>Roblox and other games</h3><p>Turn off noise suppression in the game's voice settings if it has any. Vanta Voice already removes background noise from your microphone.</p></div>
+      </details>
+
+      {medal && <Medal category={at && at !== "*" ? at : ""} onClose={() => setMedal(false)} />}
       {now && <Dialog title="Edit sound" onClose={() => setEdit(null)}>
         <label class="field"><span>Name</span><input value={now.name} maxLength={80} onChange={(e) => e.currentTarget.value.trim() && set(now.id, { name: e.currentTarget.value.trim() })} /></label>
         <Wave peaks={now.peaks} id={now.id} seconds={now.seconds} />

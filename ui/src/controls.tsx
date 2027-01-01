@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { TriangleAlert, X } from "lucide-preact";
 import { tap, run, hotkeys, clash, prefs, toast } from "./state";
@@ -189,6 +190,8 @@ export function Menu(p: { label: string; icon?: ComponentChildren; text?: string
   useEffect(() => {
     if (!at) return;
     const off = (e: Event) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) set(null); };
+    // A scroll that ended before the click can still report late, so only leave when the button really moved.
+    const moved = (e: Event) => { const r = btn.current?.getBoundingClientRect(); if (!r || Math.abs(r.top - at.top) > 2 || Math.abs(r.left - at.left) > 2) off(e); };
     const keys = (e: KeyboardEvent) => {
       if (e.key === "Escape") { set(null); btn.current?.focus(); }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -198,15 +201,16 @@ export function Menu(p: { label: string; icon?: ComponentChildren; text?: string
     };
     window.addEventListener("pointerdown", off, true);
     window.addEventListener("keydown", keys);
-    window.addEventListener("scroll", off, true);
+    window.addEventListener("scroll", moved, true);
     window.addEventListener("resize", off);
-    return () => { window.removeEventListener("pointerdown", off, true); window.removeEventListener("keydown", keys); window.removeEventListener("scroll", off, true); window.removeEventListener("resize", off); };
+    return () => { window.removeEventListener("pointerdown", off, true); window.removeEventListener("keydown", keys); window.removeEventListener("scroll", moved, true); window.removeEventListener("resize", off); };
   }, [at]);
   const items = p.items.filter(Boolean) as (Item | "-")[];
   return (
     <>
       <button ref={btn} type="button" class={p.text ? "btn" : "icon"} aria-label={p.label} title={p.text ? undefined : "More"} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); set(at ? null : e.currentTarget.getBoundingClientRect()); }}>{p.icon}{p.text}</button>
-      {at && <div ref={box} class="menu" role="menu">{items.map((i, n) => i === "-" ? <hr key={n} /> : <button type="button" role="menuitem" key={i.label} class={i.danger ? "danger" : ""} onClick={(e) => { e.stopPropagation(); set(null); i.onClick(); }}>{i.icon ? <i.icon size={16} strokeWidth={1.8} /> : <span />}{i.label}</button>)}</div>}
+      {/* Outside the card it belongs to, or the card would cover it and move it while it is clicked. */}
+      {at && createPortal(<div ref={box} class="menu" role="menu">{items.map((i, n) => i === "-" ? <hr key={n} /> : <button type="button" role="menuitem" key={i.label} class={i.danger ? "danger" : ""} onClick={(e) => { e.stopPropagation(); set(null); i.onClick(); }}>{i.icon ? <i.icon size={16} strokeWidth={1.8} /> : <span />}{i.label}</button>)}</div>, btn.current!.closest("dialog") ?? document.body)}
     </>
   );
 }
